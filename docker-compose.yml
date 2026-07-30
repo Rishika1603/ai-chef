@@ -1,0 +1,1 @@
+version: '3.8'\nservices:\n  db:\n    image: postgres:15-alpine\n    environment:\n      POSTGRES_USER: chef\n      POSTGRES_PASSWORD: secret\n      POSTGRES_DB: chefdb\n    volumes:\n      - pg_data:/var/lib/postgresql/data\n    ports:\n      - "5432:5432"\n\nvolumes:\n  pg_data:
