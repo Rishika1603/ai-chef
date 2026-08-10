@@ -1,0 +1,47 @@
+openapi: 3.0.0
+info:
+  title: AI-Chef API
+  version: 0.1.0
+servers:
+  - url: http://localhost:8000
+paths:
+  /plan:
+    post:
+      summary: Generate a weekly meal plan
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlanRequest'
+      responses:
+        '200':
+          description: Plan generated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlanResponse'
+components:
+  schemas:
+    PlanRequest:
+      type: object
+      required:
+        - diet
+      properties:
+        diet:
+          type: string
+          minLength: 1
+        days:
+          type: integer
+          default: 7
+          minimum: 1
+          maximum: 14
+    PlanResponse:
+      type: object
+      properties:
+        agent:
+          type: string
+        plan:
+          type: array
+          items:
+            type: string

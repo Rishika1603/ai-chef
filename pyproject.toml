@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ai-chef"
+version = "0.1.0"
+description = "Autonomous AI Chef planner with multi-agent orchestration."
+authors = [{name = "AI Chef Team", email = "dev@example.com"}]
+dependencies = [
+    "fastapi",
+    "uvicorn",
+    "sqlalchemy",
+    "psycopg2-binary",
+    "pydantic",
+    "click",
+    "python-dotenv",
+    "openai",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest",
+    "httpx",
+    "black",
+    "mypy",
+    "coverage",
+]
+
+[project.scripts]
+chef = "backend.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["backend*"]

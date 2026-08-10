@@ -1,0 +1,101 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+}
+
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 6rem;
+}
+
+body {
+  @apply bg-ink font-sans text-white/90 antialiased;
+  overflow-x: hidden;
+}
+
+::selection {
+  background: rgba(255, 138, 61, 0.35);
+  color: #fff;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+}
+::-webkit-scrollbar-track {
+  background: #0b0910;
+}
+::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, #ff8a3d, #a78bfa);
+  border-radius: 999px;
+  border: 2px solid #0b0910;
+}
+
+@layer components {
+  .glass {
+    @apply border border-white/[0.12] bg-white/[0.05] shadow-inner-light backdrop-blur-xl;
+  }
+  .glass-strong {
+    @apply border border-white/[0.16] bg-white/[0.08] shadow-inner-light backdrop-blur-2xl;
+  }
+  .glass-hover {
+    @apply transition-all duration-300 hover:-translate-y-1 hover:border-white/[0.24] hover:bg-white/[0.09];
+  }
+  .text-gradient {
+    @apply bg-clip-text text-transparent;
+    background-image: linear-gradient(100deg, #ffb37d 0%, #ff8a3d 30%, #ff5d8f 62%, #a78bfa 100%);
+  }
+  .text-shimmer {
+    background-image: linear-gradient(100deg, #ffb37d, #ff8a3d, #ff5d8f, #a78bfa, #ffb37d);
+    background-size: 200% auto;
+    @apply animate-shimmer bg-clip-text text-transparent;
+  }
+  .agent-card {
+    transition:
+      transform 0.3s ease,
+      box-shadow 0.3s ease,
+      background 0.3s ease;
+  }
+  .agent-card:hover {
+    transform: translateY(-6px);
+  }
+}
+
+/* Aurora orbs */
+.orb {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(120px);
+  pointer-events: none;
+  will-change: transform;
+}
+
+/* Custom range slider */
+input[type='range'] {
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  appearance: none;
+  outline: none;
+}
+input[type='range']::-webkit-slider-thumb {
+  appearance: none;
+  height: 20px;
+  width: 20px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #ffb37d, #ff5d8f);
+  border: 2px solid #0b0910;
+  box-shadow: 0 0 14px rgba(255, 138, 61, 0.6);
+  cursor: pointer;
+}
+input[type='range']::-moz-range-thumb {
+  height: 20px;
+  width: 20px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #ffb37d, #ff5d8f);
+  border: 2px solid #0b0910;
+  box-shadow: 0 0 14px rgba(255, 138, 61, 0.6);
+  cursor: pointer;
+}

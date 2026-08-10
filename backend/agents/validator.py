@@ -1,0 +1,136 @@
+"""PlanValidator — the kitchen's quality gate.
+
+Audits a MenuPlanner draft against the diet's constraint rules and, when a
+violation is found, feeds the issues back for a corrective re-plan. This is
+the first real agent-to-agent feedback loop in the pipeline:
+MenuPlanner drafts → PlanValidator audits → (fail) → MenuPlanner redrafts.
+"""
+
+from backend.agents.llm import complete_json
+
+MAX_ATTEMPTS = 2
+
+# Plant-based lookalikes that must never count as animal products.
+_PLANT_EXCEPTIONS = {
+    "coconut milk", "almond milk", "oat milk", "soy milk",
+    "almond butter", "peanut butter", "cashew cream", "coconut cream",
+    "vegan mayo", "cauliflower rice", "vegan cheese", "coconut yogurt",
+}
+
+# Forbidden items (singular form) and required ingredient groups (alternatives)
+# per diet. Matching is token-level, so "ground beef" hits "beef" and
+# "greek yogurt" hits "yogurt", while "coconut milk" is exempted above.
+DIET_RULES: dict[str, dict] = {
+    "vegan": {
+        "forbidden": ["chicken", "beef", "pork", "lamb", "turkey", "fish", "salmon",
+                      "tuna", "shrimp", "egg", "milk", "cheese", "butter", "yogurt",
+                      "cream", "honey", "mayonnaise", "gelatin"],
+        "requires": [],
+    },
+    "keto": {
+        "forbidden": ["rice", "pasta", "bread", "potato", "sugar", "oat", "flour",
+                      "corn", "banana", "honey", "syrup", "lentil", "bean"],
+        "requires": [],
+    },
+    "high-protein": {
+        "forbidden": [],
+        "requires": [["chicken", "beef", "turkey", "pork", "fish", "salmon", "tuna",
+                      "shrimp", "tofu", "tempeh", "egg", "yogurt", "lentil",
+                      "chickpea", "bean", "edamame", "protein"]],
+    },
+    "mediterranean": {
+        "forbidden": [],
+        "requires": [["olive", "fish", "salmon", "tuna", "chickpea", "lentil", "bean",
+                      "feta", "olive", "quinoa", "ricotta", "tomato", "basil", "yogurt"]],
+    },
+    "gluten-free": {
+        "forbidden": ["wheat", "barley", "rye", "pasta", "bread", "flour",
+                      "couscous", "soy", "beer"],
+        "requires": [],
+    },
+    "balanced": {
+        "forbidden": [],
+        "requires": [["chicken", "beef", "fish", "salmon", "tuna", "shrimp", "tofu",
+                      "egg", "yogurt", "lentil", "chickpea", "bean", "turkey", "pork"]],
+    },
+}
+
+
+def _tokens(ingredient: str) -> set[str]:
+    """Lowercased, singularized word tokens of an ingredient."""
+    words = ingredient.lower().replace("-", " ").split()
+    return {w[:-1] if w.endswith("s") and len(w) > 3 else w for w in words}
+
+
+def _violations(plan: list[dict], diet: str) -> list[str]:
+    rules = DIET_RULES.get(diet.strip().lower(), DIET_RULES["balanced"])
+    issues: list[str] = []
+    for meal in plan:
+        name = meal.get("meal", "?")
+        ings = [str(i).strip().lower() for i in meal.get("ingredients", [])]
+        tokens = set()
+        for ing in ings:
+            tokens |= _tokens(ing)
+        for forbidden in rules["forbidden"]:
+            hit = any(
+                ing not in _PLANT_EXCEPTIONS and forbidden in _tokens(ing)
+                for ing in ings
+            )
+            if hit:
+                issues.append(f'"{name}" contains {forbidden} — not allowed on a {diet} diet')
+                break
+        for group in rules["requires"]:
+            if not any(alt in tokens for alt in group):
+                issues.append(
+                    f'"{name}" lacks a key {diet} ingredient '
+                    f'(expected one of: {", ".join(group)})'
+                )
+    return issues
+
+
+class PlanValidator:
+    """Audits meal plans against dietary constraints."""
+
+    def check(self, plan: list[dict], diet: str) -> dict:
+        issues = _violations(plan, diet)
+        return {"passed": not issues, "issues": issues}
+
+    def _critique(self, plan: list[dict], diet: str, issues: list[str]) -> str | None:
+        """One-sentence LLM note on why the draft was rejected (failure path only)."""
+        import json
+
+        system = (
+            "You are PlanValidator, the quality-gate agent in a multi-agent kitchen. "
+            "A meal plan was rejected by the diet rules. Write ONE concise, friendly "
+            "sentence explaining the main problem to the user. "
+            'Return ONLY a JSON object like {"note": "..."}.'
+        )
+        user = json.dumps(
+            {"diet": diet, "plan": plan, "violations": issues}, ensure_ascii=False
+        )
+        data = complete_json(system, user)
+        return data.get("note") if isinstance(data, dict) else None
+
+    def plan_and_validate(
+        self, planner, diet: str, days: int
+    ) -> tuple[list[dict], dict]:
+        """Draft + audit with one corrective re-plan round. Never raises."""
+        plan = planner.plan_meals(diet=diet, days=days)
+        result = self.check(plan, diet)
+        info: dict = {
+            "passed": result["passed"],
+            "issues": result["issues"],
+            "attempts": 1,
+            "critique": None,
+        }
+        if result["passed"]:
+            return plan, info
+
+        # --- feedback loop: tell the planner what was wrong, redraft ---
+        info["critique"] = self._critique(plan, diet, result["issues"])
+        plan = planner.plan_meals(diet=diet, days=days, feedback=result["issues"])
+        result = self.check(plan, diet)
+        info["attempts"] = 2
+        info["passed"] = result["passed"]
+        info["issues"] = result["issues"]
+        return plan, info
