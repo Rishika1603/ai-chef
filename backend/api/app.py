@@ -88,6 +88,12 @@ def _persist(result: dict, diet: str, days: int) -> None:
         session.close()
 
 
+@app.get("/health")
+async def health():
+    """Liveness probe for the host (Render, etc.)."""
+    return {"status": "ok"}
+
+
 @app.post("/plan")
 async def plan(request: PlanRequest):
     """Run the full agent pipeline: route -> plan -> check pantry -> shop."""
