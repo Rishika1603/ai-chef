@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import Column, DateTime, Integer, String, Text
+from sqlalchemy import CheckConstraint, Column, DateTime, Integer, String, Text
 from sqlalchemy.orm import DeclarativeBase
 
 
@@ -21,6 +21,15 @@ class Ingredient(Base):
     __tablename__ = "ingredients"
     id = Column(Integer, primary_key=True)
     name = Column(String, nullable=False)
+
+
+class PantryItem(Base):
+    """One pantry item and how many we have (one row per item name)."""
+    __tablename__ = "pantry_items"
+    __table_args__ = (CheckConstraint("quantity >= 0", name="ck_pantry_quantity_not_negative"),)
+    id = Column(Integer, primary_key=True)
+    name = Column(String, nullable=False, unique=True)
+    quantity = Column(Integer, nullable=False, default=1)
 
 
 class Plan(Base):
