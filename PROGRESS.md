@@ -12,7 +12,7 @@ Last updated: 2026-12-29
 | Step | What | Status |
 |---|---|---|
 | 1 | Read the code and note how it works | Done |
-| 2 | Add a `PantryItem` table (model + tests) | Written, testing in GitHub Actions |
+| 2 | Add a `PantryItem` table (model + tests) | Done (34 tests passed in GitHub Actions) |
 | 3 | Copy the items from `pantry.json` into the table, once | Next |
 | 4 | Make `InventoryChecker` read and write the table | Planned |
 | 5 | Teach the Orchestrator new intents | Planned |
