@@ -4,6 +4,7 @@ Audits a MenuPlanner draft against the diet's constraint rules and, when a
 violation is found, feeds the issues back for a corrective re-plan. This is
 the first real agent-to-agent feedback loop in the pipeline:
 MenuPlanner drafts → PlanValidator audits → (fail) → MenuPlanner redrafts.
+If the redraft also fails, the planner's built-in recipe plan is used instead.
 """
 
 from backend.agents.llm import complete_json
@@ -24,7 +25,8 @@ DIET_RULES: dict[str, dict] = {
     "vegan": {
         "forbidden": ["chicken", "beef", "pork", "lamb", "turkey", "fish", "salmon",
                       "tuna", "shrimp", "egg", "milk", "cheese", "butter", "yogurt",
-                      "cream", "honey", "mayonnaise", "gelatin"],
+                      "cream", "honey", "mayonnaise", "gelatin", "paneer", "ghee",
+                      "feta", "bacon"],
         "requires": [],
     },
     "keto": {
@@ -56,10 +58,19 @@ DIET_RULES: dict[str, dict] = {
 }
 
 
+def _singular(word: str) -> str:
+    """Simple plural to singular: "tomatoes" -> "tomato", "eggs" -> "egg"."""
+    if len(word) <= 3:
+        return word
+    if word.endswith("oes"):
+        return word[:-2]
+    return word[:-1] if word.endswith("s") else word
+
+
 def _tokens(ingredient: str) -> set[str]:
     """Lowercased, singularized word tokens of an ingredient."""
     words = ingredient.lower().replace("-", " ").split()
-    return {w[:-1] if w.endswith("s") and len(w) > 3 else w for w in words}
+    return {_singular(w) for w in words}
 
 
 def _violations(plan: list[dict], diet: str) -> list[str]:
@@ -114,7 +125,11 @@ class PlanValidator:
     def plan_and_validate(
         self, planner, diet: str, days: int
     ) -> tuple[list[dict], dict]:
-        """Draft + audit with one corrective re-plan round. Never raises."""
+        """Draft + audit with one corrective re-plan round. Never raises.
+
+        If both drafts fail, the built-in recipe plan is used and checked too.
+        info["fallback"] is True then; info["attempts"] counts planner drafts only.
+        """
         plan = planner.plan_meals(diet=diet, days=days)
         result = self.check(plan, diet)
         info: dict = {
@@ -122,6 +137,7 @@ class PlanValidator:
             "issues": result["issues"],
             "attempts": 1,
             "critique": None,
+            "fallback": False,
         }
         if result["passed"]:
             return plan, info
@@ -131,6 +147,13 @@ class PlanValidator:
         plan = planner.plan_meals(diet=diet, days=days, feedback=result["issues"])
         result = self.check(plan, diet)
         info["attempts"] = 2
+
+        # Still wrong: use our own recipes, and check them like any other plan.
+        if not result["passed"]:
+            plan = planner.builtin_plan(diet=diet, days=days)
+            result = self.check(plan, diet)
+            info["fallback"] = True
+
         info["passed"] = result["passed"]
         info["issues"] = result["issues"]
         return plan, info

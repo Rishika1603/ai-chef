@@ -5,7 +5,7 @@ Goals:
 1. Move the pantry from `backend/db/pantry.json` to PostgreSQL.
 2. Make the Orchestrator handle more than meal-plan requests.
 
-Last updated: 2026-12-29
+Last updated: 2026-12-30
 
 ## Status
 
@@ -13,6 +13,7 @@ Last updated: 2026-12-29
 |---|---|---|
 | 1 | Read the code and note how it works | Done |
 | 2 | Add a `PantryItem` table (model + tests) | Done (34 tests passed in GitHub Actions) |
+| 2b | Built-in recipe fallback, more vegan rules, non-blocking Groq calls | Done, tested in GitHub Actions |
 | 3 | Copy the items from `pantry.json` into the table, once | Next |
 | 4 | Make `InventoryChecker` read and write the table | Planned |
 | 5 | Teach the Orchestrator new intents | Planned |
@@ -57,6 +58,25 @@ Last updated: 2026-12-29
 - Add stock inside the database (`quantity = quantity + n`), not in Python.
 - `tests/test_api.py` uses the pantry without a database, so it must be updated.
 
+## Step 2b: planner and validator fixes
+
+- If the second plan also fails the diet rules, the built-in recipes are used.
+  They are checked too. The response has `validation.fallback: true`.
+- Vegan rules now also reject paneer, ghee, feta and bacon.
+- Groq calls in `/plan` run in a separate thread, so other requests are not
+  frozen while Groq is thinking.
+- "tomatoes" and "potatoes" now match "tomato" and "potato". Before this, a
+  built-in Mediterranean recipe failed its own diet rules.
+
+### Known gaps (not fixed yet)
+
+- Badly shaped Groq answers (for example `"ingredients": null`) crash `/plan`
+  instead of using the built-in recipes.
+- Groq calls have no time limit of our own.
+- Vegan substitutes such as "vegan feta" or "tempeh bacon" are rejected.
+- If a Groq call itself fails, built-in recipes are used but still labelled
+  with the Groq model name.
+
 ## Decisions
 
 - Purpose of the project: hands-on orchestration practice.
@@ -84,3 +104,5 @@ Last updated: 2026-12-29
 2. Why put the `quantity >= 0` rule in the database when Python can check it too?
    - Python only checks data that passes through that code. The database checks
      every write, from any script, service or person.
+3. `/plan` is an `async` function. Why did a normal (synchronous) Groq call
+   inside it freeze the server for other users? (Not answered yet)

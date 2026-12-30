@@ -2,8 +2,10 @@
 
 import json
 
+import pytest
+
 from backend.agents import llm
-from backend.agents.menu_planner import MenuPlannerAgent
+from backend.agents.menu_planner import RECIPES, MenuPlannerAgent
 from backend.agents.validator import MAX_ATTEMPTS, PlanValidator, _violations
 
 
@@ -47,6 +49,24 @@ def test_rules_catch_forbidden_ingredient():
     assert any("chicken" in i for i in issues)
 
 
+@pytest.mark.parametrize("item", ["paneer", "ghee", "feta", "bacon"])
+def test_rules_reject_more_non_vegan_items(item):
+    plan = [{"day": 1, "meal": "Test Meal", "ingredients": [item]}]
+    assert any(item in i for i in _violations(plan, "vegan"))
+
+
+def test_rules_handle_oes_plurals():
+    tomatoes = [{"day": 1, "meal": "Tomato Salad", "ingredients": ["tomatoes"]}]
+    assert _violations(tomatoes, "mediterranean") == []
+    potatoes = [{"day": 1, "meal": "Mash", "ingredients": ["potatoes"]}]
+    assert any("potato" in i for i in _violations(potatoes, "keto"))
+
+
+@pytest.mark.parametrize("diet", list(RECIPES))
+def test_builtin_recipes_pass_their_own_rules(diet):
+    assert _violations(RECIPES[diet], diet) == []
+
+
 def test_rules_allow_plant_based_lookalikes():
     plan = [{"day": 1, "meal": "Coconut Curry", "ingredients": ["chickpeas", "coconut milk", "almond butter"]}]
     assert _violations(plan, "vegan") == []
@@ -76,15 +96,34 @@ def test_feedback_loop_redrafts_until_clean(monkeypatch):
     assert info["attempts"] == 2
     assert info["passed"] is True
     assert info["critique"] == "contains chicken"
+    assert info["fallback"] is False
     assert "chicken" not in json.dumps(plan).lower()
 
 
-def test_feedback_loop_reports_failure_without_infinite_loop(monkeypatch):
+def test_feedback_loop_falls_back_to_builtin_plan(monkeypatch):
     bad = json.dumps({"plan": [dict(CHICKEN_MEAL, day=1)]})
     client = _QueuedClient(bad, '{"note": "nope"}', bad)
     monkeypatch.setattr(llm, "get_client", lambda: client)
     plan, info = PlanValidator().plan_and_validate(MenuPlannerAgent(), "vegan", 1)
     assert info["attempts"] == MAX_ATTEMPTS
+    assert info["fallback"] is True
+    assert info["passed"] is True
+    assert info["issues"] == []
+    assert plan == MenuPlannerAgent().builtin_plan("vegan", 1)
+
+
+def test_failing_builtin_plan_is_reported(monkeypatch):
+    class _BadPlanner:
+        def plan_meals(self, diet, days, feedback=None):
+            return [dict(CHICKEN_MEAL, day=1)]
+
+        def builtin_plan(self, diet, days):
+            return [dict(CHICKEN_MEAL, day=1)]
+
+    monkeypatch.setattr(llm, "get_client", lambda: None)
+    _, info = PlanValidator().plan_and_validate(_BadPlanner(), "vegan", 1)
+    assert info["attempts"] == MAX_ATTEMPTS
+    assert info["fallback"] is True
     assert info["passed"] is False
     assert info["issues"]
 

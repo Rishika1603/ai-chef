@@ -120,5 +120,9 @@ class MenuPlannerAgent:
         llm_plan = _llm_plan(diet, days, feedback)
         if llm_plan is not None:
             return llm_plan
+        return self.builtin_plan(diet, days)
+
+    def builtin_plan(self, diet: str, days: int = 7) -> list[dict]:
+        """Pick meals from the built-in recipe DB (no LLM call)."""
         meals = RECIPES.get(diet.strip().lower(), RECIPES["balanced"])
         return [dict(meals[i % len(meals)], day=i + 1) for i in range(days)]

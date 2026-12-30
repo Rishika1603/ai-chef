@@ -5,6 +5,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -98,11 +99,16 @@ async def health():
 async def plan(request: PlanRequest):
     """Run the full agent pipeline: route -> plan -> check pantry -> shop."""
     orchestrator = OrchestratorAgent()
-    route = orchestrator.route(f"{request.diet} meal plan")
+    # The Groq client is synchronous, so run these calls in a thread.
+    # Otherwise they would freeze the server for every other user.
+    route = await run_in_threadpool(orchestrator.route, f"{request.diet} meal plan")
 
-    plan, validation = PlanValidator().plan_and_validate(
-        MenuPlannerAgent(), request.diet, request.days
+    plan, validation = await run_in_threadpool(
+        PlanValidator().plan_and_validate,
+        MenuPlannerAgent(), request.diet, request.days,
     )
+    # Pantry calls stay on the event loop on purpose: pantry.json is read, changed
+    # and written back, so parallel threads could lose each other's updates.
     ingredients = sorted({ing for meal in plan for ing in meal["ingredients"]})
     checker = InventoryChecker()
     missing = checker.check(ingredients)
@@ -113,9 +119,12 @@ async def plan(request: PlanRequest):
     if order["status"] == "confirmed" and os.getenv("PANTRY_AUTO_UPDATE", "1") != "0":
         pantry = checker.update(order["ingredients"])
 
+    # Groq did not write a built-in fallback plan, so don't credit it.
+    model = None if validation["fallback"] else active_model()
+
     result = {
         "agent": route["agent_name"],
-        "model": active_model() or "rule-based (recipe DB)",
+        "model": model or "rule-based (recipe DB)",
         "plan": plan,
         "validation": validation,
         "missing": missing,
