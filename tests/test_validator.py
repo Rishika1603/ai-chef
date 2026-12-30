@@ -134,3 +134,31 @@ def test_fallback_db_plan_passes_without_llm(monkeypatch):
     assert info["passed"] is True
     assert info["attempts"] == 1
     assert len(plan) == 3
+
+
+@pytest.mark.parametrize(
+    "item",
+    ["vegan feta", "tofu feta", "vegan bacon", "tempeh bacon", "coconut bacon",
+     "mushroom bacon", "vegan paneer", "tofu paneer", "vegan ghee", "vegan butter",
+     "vegan yogurt", "vegan cream cheese"],
+)
+def test_rules_allow_vegan_substitutes(item):
+    plan = [{"day": 1, "meal": "Test Meal", "ingredients": [item]}]
+    assert _violations(plan, "vegan") == []
+
+
+def test_rules_still_reject_vegan_bread_on_keto():
+    plan = [{"day": 1, "meal": "Toast", "ingredients": ["vegan bread"]}]
+    assert any("bread" in i for i in _violations(plan, "keto"))
+
+
+@pytest.mark.parametrize("note", [None, 5, ["a"], {"a": "b"}])
+def test_critique_ignores_non_string_note(monkeypatch, note):
+    monkeypatch.setattr("backend.agents.validator.complete_json", lambda *args: {"note": note})
+    assert PlanValidator()._critique([], "vegan", []) is None
+
+
+def test_critique_with_half_emoji_is_dropped(monkeypatch):
+    client = _QueuedClient(*[json.dumps({"note": "Contains chicken \ud83c"})] * 2)
+    monkeypatch.setattr(llm, "get_client", lambda: client)
+    assert PlanValidator()._critique([CHICKEN_MEAL], "vegan", ["contains chicken"]) is None

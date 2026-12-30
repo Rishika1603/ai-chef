@@ -15,8 +15,10 @@ def _llm_route(intent: str) -> dict | None:
         'Return ONLY a JSON object like {"intent": "meal"}.'
     )
     data = complete_json(system, f"User request: {intent}")
-    if isinstance(data, dict) and data.get("intent") in _INTENTS:
-        return dict(_INTENTS[data["intent"]])
+    choice = data.get("intent") if isinstance(data, dict) else None
+    # Check the type first: a list or dict here would crash the "in" lookup.
+    if isinstance(choice, str) and choice in _INTENTS:
+        return dict(_INTENTS[choice])
     return None
 
 

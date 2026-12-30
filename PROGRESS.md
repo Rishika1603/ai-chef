@@ -14,6 +14,7 @@ Last updated: 2026-12-30
 | 1 | Read the code and note how it works | Done |
 | 2 | Add a `PantryItem` table (model + tests) | Done (34 tests passed in GitHub Actions) |
 | 2b | Built-in recipe fallback, more vegan rules, non-blocking Groq calls | Done, tested in GitHub Actions |
+| 2c | Safe handling of bad Groq answers, 20-second limit, vegan versions | Done, tested in GitHub Actions |
 | 3 | Copy the items from `pantry.json` into the table, once | Next |
 | 4 | Make `InventoryChecker` read and write the table | Planned |
 | 5 | Teach the Orchestrator new intents | Planned |
@@ -68,14 +69,23 @@ Last updated: 2026-12-30
 - "tomatoes" and "potatoes" now match "tomato" and "potato". Before this, a
   built-in Mediterranean recipe failed its own diet rules.
 
+## Step 2c: safer Groq calls
+
+- A badly shaped Groq answer no longer crashes `/plan`. If a meal is broken, or
+  there are too few meals, the built-in recipes are used.
+- Each Groq call stops after 20 seconds. Then the smaller model is tried, then
+  the built-in recipes or simple routing rules.
+- 12 vegan versions are allowed, such as "vegan feta" and "tempeh bacon". Only
+  these exact names match.
+- Tests never use the real Groq key.
+
 ### Known gaps (not fixed yet)
 
-- Badly shaped Groq answers (for example `"ingredients": null`) crash `/plan`
-  instead of using the built-in recipes.
-- Groq calls have no time limit of our own.
-- Vegan substitutes such as "vegan feta" or "tempeh bacon" are rejected.
-- If a Groq call itself fails, built-in recipes are used but still labelled
-  with the Groq model name.
+- The vegan rules do not reject parmesan, mozzarella, cheddar, ham or cod.
+- When MenuPlanner itself uses the built-in recipes, the response still shows
+  the Groq model name.
+- If Groq is completely down, `/plan` can take about 80 seconds (4 calls).
+- `backend/requirements.txt` does not list `openai`.
 
 ## Decisions
 
@@ -106,3 +116,5 @@ Last updated: 2026-12-30
      every write, from any script, service or person.
 3. `/plan` is an `async` function. Why did a normal (synchronous) Groq call
    inside it freeze the server for other users? (Not answered yet)
+4. Groq is down. Why is a time limit plus a fallback better than waiting or
+   showing an error? (Not answered yet)

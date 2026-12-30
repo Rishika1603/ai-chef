@@ -67,6 +67,32 @@ RECIPES: dict[str, list[dict]] = {
 }
 
 
+def _clean_meal(item, day: int) -> dict | None:
+    """Tidy one meal from Groq. None means it is too broken to use."""
+    if not isinstance(item, dict):
+        return None
+    name = item.get("meal")
+    if not isinstance(name, str) or not name.strip():
+        return None
+    ingredients = item.get("ingredients")
+    if not isinstance(ingredients, list) or not ingredients:
+        return None
+    if not all(isinstance(x, str) and x.strip() for x in ingredients):
+        return None
+    # The fields below are only for display, so a bad value gets a default.
+    emoji = item.get("emoji")
+    description = item.get("description")
+    tags = item.get("tags")
+    return {
+        "day": day,
+        "meal": name.strip(),
+        "emoji": emoji if isinstance(emoji, str) else "🍽️",
+        "description": description.strip() if isinstance(description, str) else "",
+        "ingredients": [x.strip().lower() for x in ingredients][:8],
+        "tags": [str(x).strip() for x in tags][:3] if isinstance(tags, list) else [],
+    }
+
+
 def _llm_plan(diet: str, days: int, feedback: list[str] | None = None) -> list[dict] | None:
     """Ask Groq to draft the week, grounded in the recipe DB. None on failure."""
     meals = RECIPES.get(diet.strip().lower(), RECIPES["balanced"])
@@ -97,19 +123,13 @@ def _llm_plan(diet: str, days: int, feedback: list[str] | None = None) -> list[d
         return None
     plan = []
     for i, item in enumerate(data["plan"][:days]):
-        if not isinstance(item, dict) or not item.get("meal"):
-            continue
-        plan.append(
-            {
-                "day": i + 1,
-                "meal": str(item["meal"]).strip(),
-                "emoji": str(item.get("emoji", "🍽️")),
-                "description": str(item.get("description", "")).strip(),
-                "ingredients": [str(x).strip().lower() for x in item.get("ingredients", [])][:8],
-                "tags": [str(x).strip() for x in item.get("tags", [])][:3],
-            }
-        )
-    return plan or None
+        meal = _clean_meal(item, i + 1)
+        if meal is None:
+            return None  # one bad meal: drop the whole draft, use our recipes
+        plan.append(meal)
+    if len(plan) != days:
+        return None  # too few meals
+    return plan
 
 
 class MenuPlannerAgent:

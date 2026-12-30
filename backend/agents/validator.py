@@ -16,6 +16,11 @@ _PLANT_EXCEPTIONS = {
     "coconut milk", "almond milk", "oat milk", "soy milk",
     "almond butter", "peanut butter", "cashew cream", "coconut cream",
     "vegan mayo", "cauliflower rice", "vegan cheese", "coconut yogurt",
+    # Exact phrases only: this set applies to every diet, so a "starts with
+    # vegan" rule would wrongly let "vegan bread" pass keto.
+    "vegan feta", "tofu feta", "vegan bacon", "tempeh bacon", "coconut bacon",
+    "mushroom bacon", "vegan paneer", "tofu paneer", "vegan ghee", "vegan butter",
+    "vegan yogurt", "vegan cream cheese",
 }
 
 # Forbidden items (singular form) and required ingredient groups (alternatives)
@@ -120,7 +125,8 @@ class PlanValidator:
             {"diet": diet, "plan": plan, "violations": issues}, ensure_ascii=False
         )
         data = complete_json(system, user)
-        return data.get("note") if isinstance(data, dict) else None
+        note = data.get("note") if isinstance(data, dict) else None
+        return note if isinstance(note, str) else None
 
     def plan_and_validate(
         self, planner, diet: str, days: int

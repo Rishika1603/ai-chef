@@ -14,6 +14,7 @@ except ImportError:  # pragma: no cover
 # Free-tier models on Groq (fast, generous rate limits).
 DEFAULT_MODEL = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
 FALLBACK_MODEL = "llama-3.1-8b-instant"
+REQUEST_TIMEOUT = 20.0  # seconds
 
 _client = None
 
@@ -25,7 +26,14 @@ def get_client() -> OpenAI | None:
     if not api_key or OpenAI is None:
         return None
     if _client is None:
-        _client = OpenAI(base_url="https://api.groq.com/openai/v1", api_key=api_key)
+        # max_retries=0: the client retries twice by default, which would turn
+        # 20s into about 60s. complete_json already retries with the smaller model.
+        _client = OpenAI(
+            base_url="https://api.groq.com/openai/v1",
+            api_key=api_key,
+            timeout=REQUEST_TIMEOUT,
+            max_retries=0,
+        )
     return _client
 
 
@@ -46,7 +54,13 @@ def complete_json(system: str, user: str, model: str | None = None) -> dict | No
             ],
         )
         text = resp.choices[0].message.content or ""
-        return json.loads(text)
+        data = json.loads(text)
+        # Callers expect an object, so a list or number counts as a failure.
+        if not isinstance(data, dict):
+            raise ValueError("Groq answer is not a JSON object")
+        # Half an emoji cannot be sent as UTF-8. This raises an error if we got one.
+        json.dumps(data, ensure_ascii=False).encode("utf-8")
+        return data
     except Exception:
         # Try the smaller model once, then give up (caller falls back).
         if model != FALLBACK_MODEL:
