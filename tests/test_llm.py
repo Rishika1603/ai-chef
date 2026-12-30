@@ -107,7 +107,9 @@ def test_menu_planner_keeps_meal_with_null_tags(monkeypatch):
 
 def test_orchestrator_list_intent_uses_rules(monkeypatch):
     monkeypatch.setattr(llm, "get_client", lambda: _fake_client('{"intent": ["inventory"]}'))
-    assert OrchestratorAgent().route("plan vegan meals")["agent_name"] == "MenuPlanner"
+    # Both keywords, so Groq is asked and its bad answer has to be ignored.
+    route = OrchestratorAgent().route("plan meals from my inventory")
+    assert route["agent_name"] == "MenuPlanner"
 
 
 def _recording_client(models: list, content: str | None = None):

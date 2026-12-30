@@ -114,10 +114,13 @@ def test_feedback_loop_falls_back_to_builtin_plan(monkeypatch):
 
 def test_failing_builtin_plan_is_reported(monkeypatch):
     class _BadPlanner:
+        used_builtin = False
+
         def plan_meals(self, diet, days, feedback=None):
             return [dict(CHICKEN_MEAL, day=1)]
 
         def builtin_plan(self, diet, days):
+            self.used_builtin = True
             return [dict(CHICKEN_MEAL, day=1)]
 
     monkeypatch.setattr(llm, "get_client", lambda: None)
@@ -162,3 +165,101 @@ def test_critique_with_half_emoji_is_dropped(monkeypatch):
     client = _QueuedClient(*[json.dumps({"note": "Contains chicken \ud83c"})] * 2)
     monkeypatch.setattr(llm, "get_client", lambda: client)
     assert PlanValidator()._critique([CHICKEN_MEAL], "vegan", ["contains chicken"]) is None
+
+
+@pytest.mark.parametrize(
+    "item, word",
+    [(w, w) for w in [
+        "parmesan", "mozzarella", "cheddar", "ricotta", "halloumi", "mascarpone",
+        "brie", "camembert", "gouda", "gruyere", "provolone", "pecorino", "burrata",
+        "buttermilk", "kefir", "curd", "whey", "casein", "mayo",
+        "ham", "salami", "pepperoni", "prosciutto", "chorizo", "pancetta", "veal",
+        "mutton", "venison", "rabbit", "steak", "meat", "lard",
+        "crab", "lobster", "squid", "anchovy", "mackerel", "trout", "tilapia", "halibut",
+    ]]
+    + [("sausages", "sausage"), ("duck breast", "duck"), ("goat", "goat"),
+       ("meatballs", "meatball"), ("cod fillet", "cod"), ("prawns", "prawn"),
+       ("oysters", "oyster"), ("clams", "clam"), ("mussels", "mussel"),
+       ("scallops", "scallop"), ("anchovies", "anchovie"), ("sardines", "sardine")],
+)
+def test_rules_reject_cheese_meat_and_seafood_on_vegan(item, word):
+    plan = [{"day": 1, "meal": "Test Meal", "ingredients": [item]}]
+    assert any(f"contains {word} " in i for i in _violations(plan, "vegan"))
+
+
+@pytest.mark.parametrize(
+    "item",
+    ["bean curd", "oyster mushroom", "oyster mushrooms", "cauliflower steak",
+     "cauliflower steaks", "vegan parmesan", "vegan mozzarella", "vegan cheddar",
+     "vegan ricotta", "tofu ricotta", "cashew ricotta", "cashew cheese", "vegan ham",
+     "vegan sausage", "vegan sausages", "vegan mayonnaise", "vegan sour cream"],
+)
+def test_rules_allow_more_plant_based_names(item):
+    plan = [{"day": 1, "meal": "Test Meal", "ingredients": [item]}]
+    assert _violations(plan, "vegan") == []
+
+
+def _plan_json(ingredients):
+    meal = {"meal": "Test Meal", "ingredients": ingredients}
+    return json.dumps({"plan": [meal]})
+
+
+class _FailingClient(_QueuedClient):
+    """Like _QueuedClient, but a queued None means that Groq call fails."""
+
+    @property
+    def chat(self):
+        def create(**kwargs):
+            content = self._queue.pop(0) if self._queue else None
+            if content is None:
+                raise TimeoutError("Groq is down")
+            message = type("M", (), {"content": content})()
+            choice = type("C", (), {"message": message})()
+            return type("Resp", (), {"choices": [choice]})()
+
+        completions = type("Completions", (), {"create": staticmethod(create)})()
+        return type("Chat", (), {"completions": completions})()
+
+
+def test_fallback_is_true_when_groq_fails_every_call(monkeypatch):
+    client = _FailingClient()
+    monkeypatch.setattr(llm, "get_client", lambda: client)
+    _, info = PlanValidator().plan_and_validate(MenuPlannerAgent(), "vegan", 1)
+    assert info["fallback"] is True
+    assert info["passed"] is True
+    assert info["attempts"] == 1
+
+
+def test_fallback_is_true_when_groq_fails_on_redraft(monkeypatch):
+    # Bad first draft, then the critique and the redraft calls all fail.
+    client = _FailingClient(_plan_json(["chicken breast"]))
+    monkeypatch.setattr(llm, "get_client", lambda: client)
+    _, info = PlanValidator().plan_and_validate(MenuPlannerAgent(), "vegan", 1)
+    assert info["fallback"] is True
+    assert info["passed"] is True
+    assert info["attempts"] == 2
+
+
+def test_fallback_is_false_for_good_groq_plan(monkeypatch):
+    client = _FailingClient(_plan_json(["tofu", "lime"]))
+    monkeypatch.setattr(llm, "get_client", lambda: client)
+    _, info = PlanValidator().plan_and_validate(MenuPlannerAgent(), "vegan", 1)
+    assert info["fallback"] is False
+    assert info["passed"] is True
+    assert info["attempts"] == 1
+
+
+@pytest.mark.parametrize(
+    "item",
+    ["ham, diced", "mozzarella, shredded", "chicken/beef", "cheddar.", "eggs (beaten)",
+     "gruyère", "octopus", "keema", "dahi", "sirloin", "2 eggs"],
+)
+def test_punctuation_does_not_hide_non_vegan_items(item):
+    plan = [{"day": 1, "meal": "Test Meal", "ingredients": [item]}]
+    assert _violations(plan, "vegan")
+
+
+@pytest.mark.parametrize("item", ["eggplant", "minced garlic", "tofu, cubed", "hamburger bun"])
+def test_similar_looking_vegan_items_are_allowed(item):
+    plan = [{"day": 1, "meal": "Test Meal", "ingredients": [item]}]
+    assert _violations(plan, "vegan") == []

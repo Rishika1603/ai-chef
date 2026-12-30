@@ -8,7 +8,7 @@ _INTENTS = {
 
 
 def _llm_route(intent: str) -> dict | None:
-    """Classify the intent with Groq; falls back to None (rule routing)."""
+    """Classify the intent with Groq. Returns None if Groq gives no usable answer."""
     system = (
         "You are Orchestrator, the routing agent of a multi-agent kitchen. "
         'Classify the user intent into exactly one of: "meal", "inventory". '
@@ -25,16 +25,21 @@ def _llm_route(intent: str) -> dict | None:
 class OrchestratorAgent:
     """
     Routing layer – maps a user intent string to a specialist agent and the
-    tool name that should be invoked. Uses Groq when a key is configured,
-    otherwise keyword rules.
+    tool name that should be invoked. Uses keyword rules first, and asks Groq
+    only when the text is unclear.
     """
 
     def route(self, intent: str) -> dict:
+        """Return the agent and tool for this text. Raises ValueError if unknown."""
+        text = intent.lower()
+        found = [word for word in _INTENTS if word in text]
+        # Exactly one keyword is clear enough, so skip the slow Groq call.
+        if len(found) == 1:
+            return dict(_INTENTS[found[0]])
         llm_route = _llm_route(intent)
         if llm_route is not None:
             return llm_route
-        if "meal" in intent:
-            return {"agent_name": "MenuPlanner", "tool": "plan_meals"}
-        if "inventory" in intent:
-            return {"agent_name": "InventoryChecker", "tool": "check"}
+        # Groq gave nothing. If both words are there, "meal" wins.
+        if found:
+            return dict(_INTENTS["meal"])
         raise ValueError("Unknown intent")

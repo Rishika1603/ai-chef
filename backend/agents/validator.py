@@ -7,6 +7,8 @@ MenuPlanner drafts → PlanValidator audits → (fail) → MenuPlanner redrafts.
 If the redraft also fails, the planner's built-in recipe plan is used instead.
 """
 
+import re
+
 from backend.agents.llm import complete_json
 
 MAX_ATTEMPTS = 2
@@ -21,6 +23,12 @@ _PLANT_EXCEPTIONS = {
     "vegan feta", "tofu feta", "vegan bacon", "tempeh bacon", "coconut bacon",
     "mushroom bacon", "vegan paneer", "tofu paneer", "vegan ghee", "vegan butter",
     "vegan yogurt", "vegan cream cheese",
+    "bean curd", "oyster mushroom", "oyster mushrooms",
+    "cauliflower steak", "cauliflower steaks",
+    "vegan parmesan", "vegan mozzarella", "vegan cheddar", "vegan ricotta",
+    "tofu ricotta", "cashew ricotta", "cashew cheese",
+    "vegan ham", "vegan sausage", "vegan sausages",
+    "vegan mayonnaise", "vegan sour cream",
 }
 
 # Forbidden items (singular form) and required ingredient groups (alternatives)
@@ -31,7 +39,25 @@ DIET_RULES: dict[str, dict] = {
         "forbidden": ["chicken", "beef", "pork", "lamb", "turkey", "fish", "salmon",
                       "tuna", "shrimp", "egg", "milk", "cheese", "butter", "yogurt",
                       "cream", "honey", "mayonnaise", "gelatin", "paneer", "ghee",
-                      "feta", "bacon"],
+                      "feta", "bacon",
+                      # cheese and dairy
+                      "parmesan", "mozzarella", "cheddar", "ricotta", "halloumi",
+                      "mascarpone", "brie", "camembert", "gouda", "gruyere",
+                      "provolone", "pecorino", "burrata", "buttermilk", "kefir",
+                      "curd", "whey", "casein", "mayo", "yoghurt", "gruyère",
+                      "parmigiano", "gorgonzola", "manchego", "gelatine", "aioli",
+                      "dahi", "raita", "lassi", "khoya", "malai",
+                      # meat
+                      "ham", "sausage", "salami", "pepperoni", "prosciutto",
+                      "chorizo", "pancetta", "duck", "veal", "mutton", "goat",
+                      "venison", "rabbit", "steak", "meat", "meatball", "lard",
+                      "sirloin", "ribeye", "brisket", "mince", "keema", "bone",
+                      # seafood ("anchovie" and "octopu" are "anchovies" and
+                      # "octopus" after _singular removes the last "s")
+                      "cod", "prawn", "crab", "lobster", "squid", "oyster", "clam",
+                      "mussel", "scallop", "anchovy", "anchovie", "sardine",
+                      "mackerel", "trout", "tilapia", "halibut", "haddock", "bass",
+                      "calamari", "octopu", "seafood", "rohu"],
         "requires": [],
     },
     "keto": {
@@ -74,7 +100,8 @@ def _singular(word: str) -> str:
 
 def _tokens(ingredient: str) -> set[str]:
     """Lowercased, singularized word tokens of an ingredient."""
-    words = ingredient.lower().replace("-", " ").split()
+    # Keep only runs of letters, so "ham, diced" and "chicken/beef" still match.
+    words = re.findall(r"[^\W\d_]+", ingredient.lower())
     return {_singular(w) for w in words}
 
 
@@ -134,7 +161,9 @@ class PlanValidator:
         """Draft + audit with one corrective re-plan round. Never raises.
 
         If both drafts fail, the built-in recipe plan is used and checked too.
-        info["fallback"] is True then; info["attempts"] counts planner drafts only.
+        info["fallback"] is True when the final plan came from the built-in
+        recipes (Groq failed, or both drafts broke the rules).
+        info["attempts"] counts planner drafts only.
         """
         plan = planner.plan_meals(diet=diet, days=days)
         result = self.check(plan, diet)
@@ -143,7 +172,7 @@ class PlanValidator:
             "issues": result["issues"],
             "attempts": 1,
             "critique": None,
-            "fallback": False,
+            "fallback": planner.used_builtin,
         }
         if result["passed"]:
             return plan, info
@@ -158,8 +187,9 @@ class PlanValidator:
         if not result["passed"]:
             plan = planner.builtin_plan(diet=diet, days=days)
             result = self.check(plan, diet)
-            info["fallback"] = True
 
+        # The redraft may have come from Groq or from our recipes, so ask again.
+        info["fallback"] = planner.used_builtin
         info["passed"] = result["passed"]
         info["issues"] = result["issues"]
         return plan, info

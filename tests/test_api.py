@@ -122,3 +122,23 @@ def test_health_answers_while_plan_is_running(monkeypatch):
             assert (await task).status_code == 200
 
     asyncio.run(scenario())
+
+
+def test_plan_with_groq_down_uses_recipes(monkeypatch):
+    calls = []
+
+    def create(**kwargs):
+        calls.append(kwargs["model"])
+        raise TimeoutError("Groq is down")
+
+    completions = type("Completions", (), {"create": staticmethod(create)})()
+    chat = type("Chat", (), {"completions": completions})()
+    fake = type("Client", (), {"chat": chat})()
+    monkeypatch.setattr("backend.agents.llm.get_client", lambda: fake)
+    monkeypatch.setenv("PANTRY_AUTO_UPDATE", "0")
+
+    resp = client.post("/plan", json={"diet": "vegan", "days": 1})
+    assert resp.status_code == 200
+    assert resp.json()["model"] == "rule-based (recipe DB)"
+    # One draft tried on two models, and no call for routing.
+    assert len(calls) == 2

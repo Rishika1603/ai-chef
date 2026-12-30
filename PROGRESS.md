@@ -5,7 +5,7 @@ Goals:
 1. Move the pantry from `backend/db/pantry.json` to PostgreSQL.
 2. Make the Orchestrator handle more than meal-plan requests.
 
-Last updated: 2026-12-30
+Last updated: 2026-12-31
 
 ## Status
 
@@ -15,6 +15,7 @@ Last updated: 2026-12-30
 | 2 | Add a `PantryItem` table (model + tests) | Done (34 tests passed in GitHub Actions) |
 | 2b | Built-in recipe fallback, more vegan rules, non-blocking Groq calls | Done, tested in GitHub Actions |
 | 2c | Safe handling of bad Groq answers, 20-second limit, vegan versions | Done, tested in GitHub Actions |
+| 2d | More vegan rules, faster when Groq is down, correct model label | Done, tested in GitHub Actions |
 | 3 | Copy the items from `pantry.json` into the table, once | Next |
 | 4 | Make `InventoryChecker` read and write the table | Planned |
 | 5 | Teach the Orchestrator new intents | Planned |
@@ -79,12 +80,22 @@ Last updated: 2026-12-30
   these exact names match.
 - Tests never use the real Groq key.
 
+## Step 2d: vegan rules, speed and model label
+
+- Vegan rules now cover many more cheeses, meats and seafood, plus items such as
+  dahi and keema. Commas and slashes no longer hide an item ("ham, diced").
+- The Orchestrator uses keyword rules first and asks Groq only when the text is
+  unclear. `/plan` no longer needs a Groq call for routing, so if Groq is down
+  from the start the wait drops from about 80 to about 40 seconds.
+- `validation.fallback` is true whenever the final plan came from the built-in
+  recipes, so the response no longer names a Groq model for them.
+
 ### Known gaps (not fixed yet)
 
-- The vegan rules do not reject parmesan, mozzarella, cheddar, ham or cod.
-- When MenuPlanner itself uses the built-in recipes, the response still shows
-  the Groq model name.
-- If Groq is completely down, `/plan` can take about 80 seconds (4 calls).
+- The vegan rules are a word list, so an unlisted animal product can still pass.
+- Some vegan foods are wrongly rejected, such as "tofu steak".
+- If the smaller Groq model writes the plan, the response names the bigger one.
+- If Groq fails in the middle of a request, `/plan` can take about 100 seconds.
 - `backend/requirements.txt` does not list `openai`.
 
 ## Decisions
@@ -115,6 +126,13 @@ Last updated: 2026-12-30
    - Python only checks data that passes through that code. The database checks
      every write, from any script, service or person.
 3. `/plan` is an `async` function. Why did a normal (synchronous) Groq call
-   inside it freeze the server for other users? (Not answered yet)
+   inside it freeze the server for other users?
+   - One event loop handles all requests, and it can only switch to another
+     request at an `await`. A synchronous call never gives control back, so
+     everyone waits. `run_in_threadpool` moves the call to another thread.
 4. Groq is down. Why is a time limit plus a fallback better than waiting or
-   showing an error? (Not answered yet)
+   showing an error?
+   - The time limit stops one broken service from holding requests and threads.
+     The fallback still gives the user a useful, checked plan.
+5. Why use keyword rules first and Groq only for unclear requests?
+   (Not answered yet)

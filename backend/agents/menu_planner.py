@@ -134,15 +134,22 @@ def _llm_plan(diet: str, days: int, feedback: list[str] | None = None) -> list[d
 
 class MenuPlannerAgent:
     """Selects a week of meals for a given diet — via Groq when a key is set,
-    otherwise from the built-in recipe DB."""
+    otherwise from the built-in recipe DB.
+
+    used_builtin is True when the last plan came from the recipe DB."""
+
+    def __init__(self):
+        self.used_builtin = False
 
     def plan_meals(self, diet: str, days: int = 7, feedback: list[str] | None = None) -> list[dict]:
         llm_plan = _llm_plan(diet, days, feedback)
         if llm_plan is not None:
+            self.used_builtin = False
             return llm_plan
         return self.builtin_plan(diet, days)
 
     def builtin_plan(self, diet: str, days: int = 7) -> list[dict]:
         """Pick meals from the built-in recipe DB (no LLM call)."""
+        self.used_builtin = True
         meals = RECIPES.get(diet.strip().lower(), RECIPES["balanced"])
         return [dict(meals[i % len(meals)], day=i + 1) for i in range(days)]
