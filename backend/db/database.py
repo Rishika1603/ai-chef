@@ -9,6 +9,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 
 from backend.db.models import Base
+from backend.db.seed import seed_pantry
 
 log = logging.getLogger("ai_chef.db")
 
@@ -35,6 +36,7 @@ def init_db() -> bool:
         _engine = engine
         _session_factory = sessionmaker(bind=engine, autoflush=False, autocommit=False)
         _available = True
+        _seed()
         log.info("Connected to database: %s", database_url.split("@")[-1])
         return True
     except Exception as exc:  # noqa: BLE001 — never let the DB take the app down
@@ -43,6 +45,19 @@ def init_db() -> bool:
         _session_factory = None
         _available = False
         return False
+
+
+def _seed() -> None:
+    """Fill the pantry table from pantry.json."""
+    db = _session_factory()
+    try:
+        added = seed_pantry(db)
+        log.info("Added %d pantry items to the database", added)
+    except Exception as exc:  # noqa: BLE001 — a bad pantry file must not switch off the DB
+        db.rollback()
+        log.warning("Could not seed the pantry (%s) — continuing", exc)
+    finally:
+        db.close()
 
 
 def db_available() -> bool:

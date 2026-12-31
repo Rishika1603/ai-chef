@@ -16,8 +16,8 @@ Last updated: 2026-12-31
 | 2b | Built-in recipe fallback, more vegan rules, non-blocking Groq calls | Done, tested in GitHub Actions |
 | 2c | Safe handling of bad Groq answers, 20-second limit, vegan versions | Done, tested in GitHub Actions |
 | 2d | More vegan rules, faster when Groq is down, correct model label | Done, tested in GitHub Actions |
-| 3 | Copy the items from `pantry.json` into the table, once | Next |
-| 4 | Make `InventoryChecker` read and write the table | Planned |
+| 3 | Copy the items from `pantry.json` into the table at startup | Done, tested in GitHub Actions |
+| 4 | Make `InventoryChecker` read and write the table | Next |
 | 5 | Teach the Orchestrator new intents | Planned |
 | 6 | Add an endpoint that runs the agent the Orchestrator picks | Planned |
 | 7 | Use a small model for routing and a bigger one for planning | Planned |
@@ -98,6 +98,23 @@ Last updated: 2026-12-31
 - If Groq fails in the middle of a request, `/plan` can take about 100 seconds.
 - `backend/requirements.txt` does not list `openai`.
 
+## Step 3: copy the pantry into PostgreSQL
+
+- `backend/db/seed.py`: `seed_pantry()` reads `pantry.json`, cleans the names and
+  adds the items that are not in the table yet (`ON CONFLICT DO NOTHING`).
+- `init_db()` runs it each time the app starts. Existing quantities are never reset.
+- If the file is broken, the app logs a warning and the database stays on.
+- GitHub Actions now runs the seed tests on a real PostgreSQL 16 as well as SQLite.
+- `TEST_DATABASE_URL` must point to an empty test database, because the tests
+  delete its tables.
+
+### To remember for step 4
+
+- Until step 4, the app still changes only `pantry.json`. Quantities changed there
+  after the first copy are not updated in the table.
+- To remove an item, set its quantity to 0. A deleted row comes back at the next
+  start if the item is still in `pantry.json`.
+
 ## Decisions
 
 - Purpose of the project: hands-on orchestration practice.
@@ -135,4 +152,7 @@ Last updated: 2026-12-31
    - The time limit stops one broken service from holding requests and threads.
      The fallback still gives the user a useful, checked plan.
 5. Why use keyword rules first and Groq only for unclear requests?
-   (Not answered yet)
+   - Rules are instant, free and still work when Groq is down. Groq is slower and
+     can fail, so it is kept for requests that the rules cannot understand.
+6. The pantry is copied every time the app starts. Why does that not reset the
+   quantities? (Not answered yet)
